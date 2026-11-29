@@ -1,0 +1,10 @@
+# Roland firmware and anything derived from it must not be committed
+*.bin
+*.BIN
+*.elf
+*.zip
+firmware/
+work/
+__pycache__/
+.venv*/
+.DS_Store
