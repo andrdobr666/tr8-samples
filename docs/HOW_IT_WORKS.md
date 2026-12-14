@@ -23,18 +23,19 @@ byte) at the voice's playback counter and stops at a length limit.
 1. **Wave base from a cell.** The instruction that loads the wave base from a literal pool word now loads it from a
    *cell* (a word that nobody else uses): on chip 2 a spare word of the voice state struct, on chip 1 the first word of the
    old BD/SD wave or a spare word of the voice struct (HC).
-2. **Longer waves.** The length limit (a `movw`) is raised to the clip length (0x400D words for the toms, 0x8000 for
-   cymbals and BD/SD ...). The stock wave is copied, zero padded to that length, into the extended image and the cell
+2. **Longer waves.** Where the stock limit is short (BD, SD, HC, CH/OH), the length limit (a `movw`) is raised to
+   the clip length. LT, MT, HT, RS, CC and RC keep their stock limit. The stock wave is copied, zero padded to that length, into the extended image and the cell
    initially points at the copy, so stock sounds are exactly as before. Neighbouring waves that shared a limit
    register (SD wave B, one wave of voice 2) are moved to padded copies too.
 3. **A tone selector** (a few instructions per voice) maps the tone number: replaced or new tone -> cell = clip address and
    tone = the voice's sample tone; stock tone -> cell = stock copy; tone in the gap before the first new one -> tone 1.
 4. **Two call sites feed it.**
-   * Chip 1: the parameter getter (`0x6000F844`, called from three sites) and the tone callback table (`0x6007F2FC`+12 per voice)
+   * Chip 1: the parameter getter (`0x6000F844`, called from four sites: the kit load of BD, SD and HC, and a generic reader) and the tone callback table (`0x6007F2FC`+12 per voice)
      are wrapped; the wrappers call the selector with the tone number and pass the mapped number on.
    * Chip 2: each voice's live tone-change function has `cmp r4,#N; blo; movs r4,#0` (the clamp) replaced by
      `bl selector; nop`, and the kit-load routine (`0x60006E7A`) calls a hook that runs every selector on the tone
      numbers read from the kit.
+   * The same hook checks the range of the chip 2 voices that have no samples (see "Saved tone numbers").
 5. **Tone count words** (in `app_a`, `0x600614D0 + 4*voice`) are raised to the last new tone so the front panel can reach it.
 6. **Memory.** The new code, stock copies and clips sit in the image above the stock end. The RTOS pool start word
    (`0x600104A8` on chip 1, `0x6000443C` and `0x601017AC` on chip 2) moves above them.
@@ -42,6 +43,41 @@ byte) at the voice's playback counter and stops at a length limit.
 CH and OH read one wave base in one instruction (with separate counters), so they get one cell, one stock copy and one clip
 list; their selector writes the stock pointer only for the sample tone, so a hat on a synthesised tone never undoes the other
 hat's clip.
+
+## Saved tone numbers: what the stock firmware does with them
+
+Read in the disassembly, not yet checked on a unit. A kit can hold any tone number from 1 to 16 (index 0 to 15): the
+parameter table accepts that whole range, and the tone count only limits what the front panel can select.
+
+| Where | Stock behaviour with a number above the stock count |
+|---|---|
+| Chip 2, kit load (`0x60006E7A` to `0x60006FB0`) | **No range check.** The number is used directly as an index in two pointer tables per voice. For example LT 10 reads the next table, and RC 9 reads a null word |
+| Chip 2, live tone change | Checked (the clamp that the selectors replace), but RC accepts 9 although its tables have 8 entries |
+| Chip 1, BD and SD | Checked: the tables have 11 and 8 entries, and the checks agree |
+| Chip 1, HC | Checked against 9, but the tables have 7 entries followed by two null words: HC 8 and 9 read null |
+
+This is a good candidate for the "buttons dead" failure after a return to the stock firmware. The link between the
+two is **not proven**: nobody has yet reproduced the failure with one known tone number in a kit.
+
+So every build now checks the saved number for all voices, with or without samples. `tr8samples.py rescue` builds the
+stock firmware with only these checks. It is meant to start a unit whose kits hold such numbers without a wipe. The
+checks do not change the saved kits: select stock tones and save the kits again before you go back to the stock file.
+
+How to prove it on a unit (back up first): with a samples build, save one kit with RC on tone 9 and all other voices on
+stock tones; flash the stock file; see if it starts; then flash the rescue build.
+
+## Leads for later versions
+
+Also read in the code, not tried on a unit:
+
+* **More than 8 bits.** Both wave servers read a whole 16-bit word (`ldrh`), shift it left by 16 and write it out;
+  nothing masks the low byte. It is 0 in the stock BD and LT waves. Filling it may give more than 8 bits of resolution.
+  Such clips compress less well, so fewer fit in flash.
+* **Tones 13 to 16.** A kit can already store them, so `MAX_PAD` could go to 16 without a change of the parameter table.
+* **Three more BD models.** The BD tables and checks have 11 entries, but only 8 tones can be selected. Entries 9 to 11
+  are valid pointers (`0x60087E70`, `0x6008A9CC`, `0x6008B014`). What they sound like is not known.
+* **Chip 1 space.** The nine 64 KB BD/SD slots are always reserved, even when they are empty. Allocating them on demand,
+  as chip 2 does, would leave room for more clips.
 
 ## Things that went wrong on the way (so you do not repeat them)
 

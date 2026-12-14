@@ -98,12 +98,20 @@ The clip length is what the voice's player reads; longer files are cut.
 * **Do not save kits or patterns with a new or replaced tone selected while a samples build is installed**, and put
   every instrument back on a stock tone before you switch the power off. Tone numbers beyond the stock count
   stored in the saved settings can make the **stock** firmware fail to start. We saw this twice on the test unit
-  (buttons dead, sequence running); it is the likely cause, not proven.
+  (buttons dead, sequence running); it is the likely cause, not proven. The stock code supports it: it does not check
+  these numbers when it loads a kit ([details](docs/HOW_IT_WORKS.md#saved-tone-numbers-what-the-stock-firmware-does-with-them)).
 * **Flash stock again for normal use**: samples builds are for sound design, a kit that uses sample tones does not
   work on a stock unit.
 * **Recovery.** Step **[1]** at power-on always reaches the updater, even with a modified firmware (the boot loader
   checks the button before it loads the application). Flash Roland's original `TR8_UPD.BIN` again. If the unit
-  still starts badly (buttons dead) the saved settings are damaged: restore a raw dump of that area from your own unit,
+  still starts badly (buttons dead), try the rescue build first. It keeps your kits, patterns and the 7X7. It is the stock
+  firmware plus a range check on the saved tone numbers (checked in emulation only, not yet tried on a unit in this state):
+
+  ```sh
+  python3 tr8samples.py rescue TR8_UPD.BIN -o TR8_UPD_rescue.BIN
+  ```
+
+  If it starts, select stock tones, save the kits, then flash Roland's file. If it does not, the saved settings are damaged: restore a raw dump of that area from your own unit,
   or wipe it, which **removes all kits and patterns and the 7X7**:
 
   ```sh

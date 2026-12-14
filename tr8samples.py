@@ -3,6 +3,7 @@
 
     python3 tr8samples.py build  TR8_UPD.BIN [-s SAMPLES] [-o TR8_UPD_samples.BIN]
     python3 tr8samples.py list   [-s SAMPLES]
+    python3 tr8samples.py rescue TR8_UPD.BIN [-o TR8_UPD_rescue.BIN]
     python3 tr8samples.py userarea wipe    TR8_UPD.BIN -o OUT.BIN
     python3 tr8samples.py userarea restore TR8_UPD.BIN DUMP.BIN -o OUT.BIN
 
@@ -30,6 +31,9 @@ def main(argv=None):
     b.add_argument('--no-selftest', action='store_true', help='skip the emulator check of the generated code')
     ls = sub.add_parser('list', help='show what each SAMPLES folder will do')
     ls.add_argument('-s', '--samples', default=os.path.join(HERE, 'SAMPLES'))
+    r = sub.add_parser('rescue', help='stock firmware that also accepts kits saved with tones above the stock count')
+    r.add_argument('stock', help="Roland's TR8_UPD.BIN (v1.61)")
+    r.add_argument('-o', '--out', default='TR8_UPD_rescue.BIN')
     ua = sub.add_parser('userarea', help='wipe or restore the saved-settings area (recovery)')
     ua.add_argument('mode', choices=('wipe', 'restore'))
     ua.add_argument('stock')
@@ -45,6 +49,8 @@ def main(argv=None):
         stock = f.read()
     if a.cmd == 'build':
         out = build.build_firmware(stock, a.samples, a.force, not a.no_selftest)
+    elif a.cmd == 'rescue':
+        out = build.build_rescue(stock)
     elif a.mode == 'wipe':
         out = userarea.wipe(stock)
     else:

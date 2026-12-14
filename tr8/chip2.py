@@ -10,6 +10,9 @@ a stock pad points the cell at the stock wave (zero padded where the limit was r
 CH and OH read one wave base in one instruction: they get one shared cell, one stock copy and one clip list, and
 their selector writes the stock pointer only for the sample tone.
 
+The stock kit-load routine uses the saved tone number as a table index without a range check (it accepts 0..15).  The
+hook therefore also covers the voices that have no samples: a tone number above their stock count becomes tone 1.
+
 Memory: hook 0x60110000, selectors 0x60110100.., clips from 0x60111000, the RTOS pool start moves above the clips.
 Never write to the fast-code copy of the program (ITCM): that froze the unit; cells live in the voice state struct.
 """
@@ -49,6 +52,7 @@ INSTR = [
 ]
 CLAMP_OLD = {'LT': 9, 'MT': 9, 'HT': 9, 'RS': 5, 'CC': 6, 'RC': 9, 'CH': 5, 'OH': 5}   # `cmp r4,#N` in each live tone function
 CHIP2 = tuple(i['n'] for i in INSTR)
+RC_CHECK = 0x6000901A              # RC: `cmp r4,#9` lets index 8 through, the RC tables have 8 entries and a null word
 
 
 def asm_sel(i):
@@ -68,11 +72,15 @@ def asm_sel(i):
     return s
 
 
-def asm_hook(ins):
+def asm_hook(ins, plain=()):
+    """Kit-load hook: run the selector of each voice in `ins`; only check the range of the voices in `plain`."""
     body = ''
     for i in ins:
         body += (f"    ldr     r4, [sp, #0x{i['sp'] + PUSH:X}]\n    ldr     r0, =0x{i['sel'] | 1:08X}\n    blx     r0\n"
                  f"    str     r4, [sp, #0x{i['sp'] + PUSH:X}]\n")
+    for k, i in enumerate(plain):
+        body += (f"    ldr     r4, [sp, #0x{i['sp'] + PUSH:X}]\n    cmp     r4, #{i['stockn']}\n    blo     ok{k}\n"
+                 f"    movs    r4, #0\n    str     r4, [sp, #0x{i['sp'] + PUSH:X}]\nok{k}:\n")
     return (".syntax unified\n.thumb\n.text\n.thumb_func\nhook:\n    push    {r2, r3, r4, lr}\n" + body +
             "    pop     {r2, r3, r4, lr}\n    ldr     r0, =0x601081E0\n    bx      lr\n    .ltorg\n")
 
@@ -90,7 +98,7 @@ def model(i, idx):
     return 0, (None if sh else i['stock'])
 
 
-def selftest(ins, codes, chook):
+def selftest(ins, codes, chook, plain=()):
     try:
         from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS
         from unicorn.arm_const import (UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_R4, UC_ARM_REG_R0, UC_ARM_REG_R2,
@@ -149,6 +157,18 @@ def selftest(ins, codes, chook):
     assert mu.reg_read(UC_ARM_REG_R0) == 0x601081E0 and mu.reg_read(UC_ARM_REG_R4) == 0x22222222
     assert mu.reg_read(UC_ARM_REG_R2) == 0x22222222 and mu.reg_read(UC_ARM_REG_R3) == 0x22222222
     assert mu.reg_read(UC_ARM_REG_SP) == 0x20008000
+    for idx in range(16):                                # voices without samples: every number a kit can hold
+        clear()
+        mu.reg_write(UC_ARM_REG_SP, 0x20008000)
+        mu.reg_write(UC_ARM_REG_LR, END | 1)
+        for i in list(ins) + list(plain):
+            mu.mem_write(0x20008000 + i['sp'], struct.pack('<I', idx))
+        mu.emu_start(HOOK | 1, END, count=8000)
+        for i in ins:
+            assert rd(0x20008000 + i['sp']) == model(i, idx)[0] < i['stockn'], (i['n'], idx)
+        for i in plain:
+            assert rd(0x20008000 + i['sp']) == (idx if idx < i['stockn'] else 0), (i['n'], idx)
+        assert mu.reg_read(UC_ARM_REG_SP) == 0x20008000
     print('  chip 2 self-test: OK (selectors + kit-load hook)')
 
 
@@ -173,8 +193,7 @@ def build(app_a, app_b, cfg, log=print, run_selftest=True):
             i['slots'] = [nxt + j * i['slot'] for j in range(nclip)]
             nxt += nclip * i['slot']
         ins.append(i)
-    if not ins:
-        return app_a, app_b
+    plain = [t for t in INSTR if t['n'] not in cfg]
     assert len(app_b) == STOCK_SIZE, 'not the stock app_b image'
     for k, i in enumerate(ins):
         i['sel'] = HOOK + 0x100 * (k + 1)
@@ -182,10 +201,10 @@ def build(app_a, app_b, cfg, log=print, run_selftest=True):
     img_end = (nxt + 0xFFF) & ~0xFFF
     pool_new = img_end + 0x1000
     codes = [thumb.assemble(asm_sel(i)) for i in ins]
-    chook = thumb.assemble(asm_hook(ins))
+    chook = thumb.assemble(asm_hook(ins, plain))
     assert max(map(len, codes + [chook])) <= 0x100
     if run_selftest:
-        selftest(ins, codes, chook)
+        selftest(ins, codes, chook, plain)
 
     a = bytearray(app_a)
     for i in ins:
@@ -199,6 +218,9 @@ def build(app_a, app_b, cfg, log=print, run_selftest=True):
     for pw in POOL_WORDS:
         assert struct.unpack_from('<I', b, pw - B)[0] == POOL_OLD
         struct.pack_into('<I', b, pw - B, pool_new)
+    if 'RC' not in cfg:
+        assert bytes(b[RC_CHECK - B:RC_CHECK - B + 2]) == bytes.fromhex('092c')
+        b[RC_CHECK - B:RC_CHECK - B + 2] = bytes.fromhex('082c')
     stock_done = set()
     for i, c in zip(ins, codes):
         cell = i['cell']

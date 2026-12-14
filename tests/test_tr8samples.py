@@ -148,6 +148,41 @@ class Build(unittest.TestCase):
         self.assertEqual(out[:0x30000], self.stock[:0x30000])              # boot loader and updater untouched
         self.assertEqual(container.trailer(out), container.trailer(self.stock))
 
+    def test_saved_tone_checks(self):
+        """Voices without samples are range checked too; the self-test runs the hook on every tone number 0..15."""
+        with tempfile.TemporaryDirectory() as t:
+            os.makedirs(os.path.join(t, 'LT'))
+            write_wav(os.path.join(t, 'LT', '10_a.wav'))
+            some = build.build_firmware(self.stock, t, log=lambda *_: None)
+        a0, b0 = container.unpack_apps(self.stock)
+        for out in (some, build.build_rescue(self.stock, log=lambda *_: None)):
+            self.assertTrue(container.verify(out))
+            a, b = container.unpack_apps(out)
+            for va, old, new in chip1.HC_CHECKS:
+                self.assertEqual(a[va - chip1.B:va - chip1.B + 2].hex(), new)
+            o = chip2.RC_CHECK - chip2.B
+            self.assertEqual(b[o:o + 2].hex(), '082c')
+            o = chip2.SITE - chip2.B
+            self.assertEqual(b[o:o + 4], thumb.enc_bl(chip2.SITE, chip2.HOOK))
+        self.assertEqual(len(a), len(a0))                # rescue: chip 1 changes only in the two HC checks
+        self.assertEqual(sum(x != y for x, y in zip(a, a0)), 2)
+
+    def test_stock_tables_end_where_the_checks_say(self):
+        """Why the checks exist: the first word after the stock HC and RC entries is null."""
+        a, b = container.unpack_apps(self.stock)
+        word = lambda img, va: struct.unpack_from('<I', img, va - 0x60000000)[0]
+        for img, table, n in ((a, 0x6008FD2C, 7), (b, 0x60039EE0, 8), (b, 0x60039F04, 8)):
+            self.assertTrue(all(word(img, table + 4 * k) for k in range(n)))
+            self.assertEqual(word(img, table + 4 * n), 0)
+
+    def test_hc_kit_load_is_wrapped(self):
+        with tempfile.TemporaryDirectory() as t:
+            os.makedirs(os.path.join(t, 'HC'))
+            write_wav(os.path.join(t, 'HC', '10_a.wav'))
+            a, _ = container.unpack_apps(build.build_firmware(self.stock, t, log=lambda *_: None))
+        o = 0x6002297C - chip1.B
+        self.assertEqual(a[o:o + 4], thumb.enc_bl(0x6002297C, chip1.CODE_GET))
+
     def test_replace_everywhere(self):
         with tempfile.TemporaryDirectory() as t:
             for v in voices.VOICES:
