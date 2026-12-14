@@ -64,6 +64,26 @@ class Audio(unittest.TestCase):
         self.assertGreater(np.abs(w.astype('<i2') >> 8).max(), 100)
 
 
+class Resample(unittest.TestCase):
+    @staticmethod
+    def level(sr, f):
+        """Level in dB after resampling a full-scale sine of `f` Hz (edges left out)."""
+        y = audio.resample(np.sin(2 * np.pi * f * np.arange(sr // 2) / sr), sr)[500:-500]
+        return 20 * np.log10(np.sqrt(np.mean(y ** 2)) * 2 ** 0.5 + 1e-12)
+
+    def test_passband_is_flat(self):
+        for sr, f in ((48000, 1000), (48000, 15000), (96000, 15000), (22050, 8000)):
+            self.assertAlmostEqual(self.level(sr, f), 0, delta=0.1, msg=(sr, f))
+
+    def test_no_aliases(self):
+        for sr, f in ((96000, 25000), (96000, 30000), (192000, 60000)):
+            self.assertLess(self.level(sr, f), -60, (sr, f))
+
+    def test_length_and_short_files(self):
+        self.assertEqual(len(audio.resample(np.zeros(48000), 48000)), 44100)
+        self.assertEqual(len(audio.resample(np.ones(1), 48000)), 1)
+
+
 class Scan(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()

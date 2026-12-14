@@ -12,6 +12,24 @@ import numpy as np
 RATE = 44100
 
 
+def resample(x, sr, rate=RATE, taps=32):
+    """Band-limited resampling: a Kaiser-windowed sinc, with the cutoff below the lower of the two Nyquist limits."""
+    m = max(1, int(round(len(x) * rate / sr)))
+    fc = min(1.0, rate / sr) * 0.95                     # cutoff relative to the input Nyquist frequency
+    half = int(np.ceil(taps / fc))                      # kernel half width in input samples
+    pad = np.concatenate([np.zeros(half), x, np.zeros(half + 1)])
+    k = np.arange(-half + 1, half + 1)
+    out = np.empty(m)
+    for a in range(0, m, 4096):                         # in blocks, to keep the memory use small
+        pos = np.arange(a, min(a + 4096, m)) * (sr / rate)
+        i = np.minimum(np.floor(pos).astype(np.int64), len(x) - 1)
+        d = k[None, :] - (pos - i)[:, None]
+        h = fc * np.sinc(fc * d) * np.i0(8.0 * np.sqrt(np.maximum(0.0, 1 - (d / half) ** 2))) / np.i0(8.0)
+        h /= h.sum(axis=1, keepdims=True)               # unity gain at DC
+        out[a:a + len(pos)] = (pad[i[:, None] + k[None, :] + half] * h).sum(axis=1)
+    return out
+
+
 def load_wav(path, log=print):
     try:
         with wave.open(path, 'rb') as w:
@@ -35,8 +53,7 @@ def load_wav(path, log=print):
         x = x.reshape(-1, nch).mean(axis=1)
     log('    input: %dch %d-bit %d Hz, %d frames, %.0f ms' % (nch, sw * 8, sr, len(x), len(x) / sr * 1000))
     if sr != RATE and len(x):
-        m = max(1, int(round(len(x) * RATE / sr)))
-        x = np.interp(np.linspace(0, len(x) - 1, m), np.arange(len(x)), x)
+        x = resample(x, sr)
         log('    resampled to %d Hz (%d frames)' % (RATE, len(x)))
     return x
 
