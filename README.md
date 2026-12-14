@@ -61,7 +61,7 @@ Official procedure and what to check: Roland's update page, or
 ## Your own samples
 
 Make a folder per instrument under `SAMPLES/` (or point to another folder with `-s`). Name each file
-`<pad>_<anything>.wav`. `<pad>` is the tone number the TR-8 shows. Any PCM WAV works (8/16/24/32-bit, any
+`<pad>_<anything>.wav`. `<pad>` is the tone number the TR-8 shows. Any PCM WAV works (8/16/24/32-bit or float, any
 sample rate, mono or stereo): it is converted to 44.1 kHz mono 8-bit, the loudest peak is normalised, long
 files are cut with a short fade-out and short files are padded with silence.
 

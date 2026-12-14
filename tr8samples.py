@@ -14,6 +14,10 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try:
+    import numpy   # noqa: E402,F401
+except ImportError:
+    sys.exit('numpy is missing. Install it with:  %s -m pip install -r requirements.txt' % os.path.basename(sys.executable))
 from tr8 import build, container, userarea, voices   # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))

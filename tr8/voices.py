@@ -50,11 +50,18 @@ class VoiceSamples:
         return bool(self.adds or self.reps)
 
 
+OTHER_AUDIO = ('.aif', '.aiff', '.mp3', '.flac', '.ogg', '.m4a')
+
+
 def scan_folder(folder, voice):
     vs = VoiceSamples(voice)
     pads = {}
     for f in sorted(os.listdir(folder)):
+        if f.startswith('.'):
+            continue
         if not f.lower().endswith('.wav'):
+            if f.lower().endswith(OTHER_AUDIO):
+                print('  note: %s/%s ignored (only WAV files are used: convert it)' % (voice, f))
             continue
         m = PAD_RE.match(f)
         if not m:
@@ -70,6 +77,9 @@ def scan_folder(folder, voice):
         (vs.adds if pad > vs.top else vs.reps).append((pad, pads[pad]))
     if vs.adds:
         run = [p for p, _ in vs.adds]
+        for p in range(run[0], run[-1]):
+            if p not in run:
+                print('  %s: pad %d is missing (add a file %d_name.wav, or renumber the others)' % (voice, p, p))
         if run != list(range(run[0], run[0] + len(run))):
             raise SystemExit('%s: new pads must be consecutive, found %s' % (voice, run))
     cap = MAX_CLIPS.get(voice)
@@ -83,12 +93,27 @@ def scan(samples_dir):
     out = {}
     if not os.path.isdir(samples_dir):
         raise SystemExit('samples folder not found: ' + samples_dir)
+    folders = {}
+    for name in sorted(os.listdir(samples_dir)):        # BD, bd and Bd are the same voice
+        d = os.path.join(samples_dir, name)
+        if name.startswith('.'):
+            continue
+        if not os.path.isdir(d):
+            if name.lower().endswith('.wav'):
+                print('  note: %s ignored (put it in the folder of an instrument, e.g. BD)' % name)
+        elif name.upper() not in VOICES:
+            print('  note: folder %s ignored (the instruments are %s)' % (name, ' '.join(VOICES)))
+        elif name.upper() in folders:
+            raise SystemExit('two folders for %s: %s and %s' % (name.upper(), os.path.basename(folders[name.upper()]), name))
+        else:
+            folders[name.upper()] = d
     for v in VOICES:
-        d = os.path.join(samples_dir, v)
-        if os.path.isdir(d):
-            vs = scan_folder(d, v)
+        if v in folders:
+            vs = scan_folder(folders[v], v)
             if vs:
                 out[v] = vs
+    if 'CH' in out and 'OH' in out:
+        print('  note: the OH folder is ignored: CH and OH share one list, and the CH folder has files')
     if 'CH' not in out and 'OH' in out:
         out['CH'] = out['OH']
     if 'CH' in out:                         # CH and OH are one shared list
