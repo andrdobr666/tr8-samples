@@ -12,34 +12,6 @@ import numpy as np
 RATE = 44100
 
 
-def read_wav(path):
-    """Return (format tag, channels, bytes per sample, sample rate, data) of a WAV file: 1 = integer, 3 = float.
-
-    Python's own `wave` module is not used: depending on its version it refuses float files, or reads them without
-    saying that they are float."""
-    with open(path, 'rb') as f:
-        d = f.read()
-    if d[:4] != b'RIFF' or d[8:12] != b'WAVE':
-        raise SystemExit('%s: not a WAV file (a renamed file of another type?). Export it as WAV.' % path)
-    fmt = None
-    at = 12
-    while at + 8 <= len(d):
-        name, size = struct.unpack_from('<4sI', d, at)
-        body = d[at + 8:at + 8 + size]              # a file that was cut short gives what is there
-        if name == b'fmt ' and len(body) >= 16:
-            tag, nch, sr, _, align, _ = struct.unpack_from('<HHIIHH', body)
-            if tag == 0xFFFE and len(body) >= 26:   # "extensible": the real format comes later
-                tag = struct.unpack_from('<H', body, 24)[0]
-            fmt = tag, nch, align // nch if nch else 0, sr
-        elif name == b'data' and fmt:
-            tag, nch, sw, sr = fmt
-            if not sr or (tag, sw) not in ((1, 1), (1, 2), (1, 3), (1, 4), (3, 4), (3, 8)):
-                raise SystemExit('%s: compressed or unusual WAV format. Export it as 16-bit or 24-bit PCM WAV.' % path)
-            return tag, nch, sw, sr, body[:len(body) // (nch * sw) * (nch * sw)]
-        at += 8 + size + (size & 1)
-    raise SystemExit('%s: damaged WAV file, no sound data found. Export it again.' % path)
-
-
 def load_wav(path, log=print):
     tag, nch, sw, sr, raw = read_wav(path)
     if tag == 3:
@@ -74,6 +46,34 @@ def fit(x, n, fade=256, log=print):
     elif len(x) < n:
         x = np.concatenate([x, np.zeros(n - len(x))])
     return x
+
+
+def read_wav(path):
+    """Return (format tag, channels, bytes per sample, sample rate, data) of a WAV file: 1 = integer, 3 = float.
+
+    Python's own `wave` module is not used: depending on its version it refuses float files, or reads them without
+    saying that they are float."""
+    with open(path, 'rb') as f:
+        d = f.read()
+    if d[:4] != b'RIFF' or d[8:12] != b'WAVE':
+        raise SystemExit('%s: not a WAV file (a renamed file of another type?). Export it as WAV.' % path)
+    fmt = None
+    at = 12
+    while at + 8 <= len(d):
+        name, size = struct.unpack_from('<4sI', d, at)
+        body = d[at + 8:at + 8 + size]              # a file that was cut short gives what is there
+        if name == b'fmt ' and len(body) >= 16:
+            tag, nch, sr, _, align, _ = struct.unpack_from('<HHIIHH', body)
+            if tag == 0xFFFE and len(body) >= 26:   # "extensible": the real format comes later
+                tag = struct.unpack_from('<H', body, 24)[0]
+            fmt = tag, nch, align // nch if nch else 0, sr
+        elif name == b'data' and fmt:
+            tag, nch, sw, sr = fmt
+            if not sr or (tag, sw) not in ((1, 1), (1, 2), (1, 3), (1, 4), (3, 4), (3, 8)):
+                raise SystemExit('%s: compressed or unusual WAV format. Export it as 16-bit or 24-bit PCM WAV.' % path)
+            return tag, nch, sw, sr, body[:len(body) // (nch * sw) * (nch * sw)]
+        at += 8 + size + (size & 1)
+    raise SystemExit('%s: damaged WAV file, no sound data found. Export it again.' % path)
 
 
 def encode(s8):

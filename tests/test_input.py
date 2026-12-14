@@ -110,7 +110,10 @@ class Files(unittest.TestCase):
     def test_gap_names_the_missing_pad(self):
         self.put('RS/6_a.wav')
         self.put('RS/8_b.wav')
-        self.error('Pad 7 is missing', self.scan)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.error('must be consecutive', voices.scan, self.dir)
+        self.assertIn('pad 7 is missing', out.getvalue())
 
 
 if __name__ == '__main__':

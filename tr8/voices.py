@@ -21,9 +21,6 @@ MAX_PAD = 12                  # tested up to pad 12 on the unit
 PAD_RE = re.compile(r'^\s*(\d+)\s*[_\-. ]\s*(.*)\.wav$', re.I)
 
 
-OTHER_AUDIO = ('.aif', '.aiff', '.mp3', '.flac', '.ogg', '.m4a')
-
-
 class VoiceSamples:
     """What the user put into one voice folder."""
 
@@ -53,6 +50,9 @@ class VoiceSamples:
         return bool(self.adds or self.reps)
 
 
+OTHER_AUDIO = ('.aif', '.aiff', '.mp3', '.flac', '.ogg', '.m4a')
+
+
 def scan_folder(folder, voice):
     vs = VoiceSamples(voice)
     pads = {}
@@ -77,10 +77,11 @@ def scan_folder(folder, voice):
         (vs.adds if pad > vs.top else vs.reps).append((pad, pads[pad]))
     if vs.adds:
         run = [p for p, _ in vs.adds]
+        for p in range(run[0], run[-1]):
+            if p not in run:
+                print('  %s: pad %d is missing (add a file %d_name.wav, or renumber the others)' % (voice, p, p))
         if run != list(range(run[0], run[0] + len(run))):
-            gap = next(p for p in range(run[0], run[-1]) if p not in run)
-            raise SystemExit('%s: new pads must be consecutive, found %s. Pad %d is missing: add a file %d_name.wav, or renumber.'
-                             % (voice, run, gap, gap))
+            raise SystemExit('%s: new pads must be consecutive, found %s' % (voice, run))
     cap = MAX_CLIPS.get(voice)
     if cap and len(vs.clips) > cap:
         raise SystemExit('%s: at most %d samples fit (new + replacing), found %d' % (voice, cap, len(vs.clips)))
