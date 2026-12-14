@@ -10,7 +10,7 @@ length limit is raised to the clip length.  Everything the unit needs sits in th
     0x60313400  HC selector + callback wrapper 0x60314000  HC stock copy (32 KB)   0x6031C000  up to four 32 KB HC clips
     0x60340000  new start of the RTOS memory pool
 
-Tone selection: the unit asks for a voice's tone number in two places (the parameter getter and the tone
+Tone selection: the unit asks for a voice's tone number in two ways (the parameter getter and the tone
 callback); both go through a wrapper that calls the voice's selector.  The selector maps the tone number:
 a new pad or a replaced stock pad -> point the cell at the clip and play the voice's sample tone; a stock pad ->
 point the cell at a zero padded copy of the stock wave (sounds exactly as before); a pad in the gap before the first
@@ -29,7 +29,10 @@ DATA = 0x60283400
 CS, NW = 0x10000, 0x8000                     # BD / SD slot size (bytes), clip length (words)
 HCS, HNW = 0x8000, 0x4000                    # HC slot size, clip length: 0x4000 words = 0.37 s
 GET_FN = 0x6000F844
-SITES = (0x60022952, 0x60022968, 0x600227CE)
+SITES = (0x60022952, 0x60022968, 0x6002297C, 0x600227CE)   # kit load: BD, SD, HC; then the generic reader
+# The stock HC range checks let tone indices 7 and 8 through, but the HC tables have 7 entries followed by null words.
+# (address, old, new): `cmp r0,#9` in the kit load, `cmp r4,#9` in the live tone change.
+HC_CHECKS = ((0x60022984, '0928', '0728'), (0x60024460, '092c', '072c'))
 POOL_WORD, POOL_OLD, POOL_NEW = 0x600104A8, 0x60280988, 0x60340000
 IMAGE_LIMIT = 0x60340000                     # image must end below this
 
@@ -242,8 +245,18 @@ def selftest(img, patched, codes):
     print('  chip 1 self-test: OK (selectors, callback wrappers, getter wrapper)')
 
 
+def guard(app_a):
+    """Make the stock HC range checks match the 7 entries of the HC tables (see HC_CHECKS)."""
+    img = bytearray(app_a)
+    for va, old, new in HC_CHECKS:
+        assert bytes(img[va - B:va - B + 2]) == bytes.fromhex(old), hex(va)
+        img[va - B:va - B + 2] = bytes.fromhex(new)
+    return bytes(img)
+
+
 def build(app_a, cfg, log=print, run_selftest=True):
-    """cfg: {voice: VoiceSamples}.  Returns the patched app_a image (unchanged if BD, SD and HC have no samples)."""
+    """cfg: {voice: VoiceSamples}.  Returns the patched app_a image (only guard() if BD, SD and HC have no samples)."""
+    app_a = guard(app_a)
     voices = [dict(v, vs=cfg[v['name']]) for v in (BD, SD, HC) if v['name'] in cfg]
     if not voices:
         return app_a

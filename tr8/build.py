@@ -31,6 +31,16 @@ def build_firmware(stock, samples_dir, force=False, run_selftest=True, log=print
     log('Samples:')
     for ln in describe(cfg):
         log('  ' + ln)
+    return _patch(stock, cfg, run_selftest, log)
+
+
+def build_rescue(stock, force=False, run_selftest=True, log=print):
+    """The stock firmware plus the range checks on saved tone numbers; no samples."""
+    container.check_stock(stock, force)
+    return _patch(stock, {}, run_selftest, log)
+
+
+def _patch(stock, cfg, run_selftest, log):
     app_a0, app_b0 = container.unpack_apps(stock)
     log('Chip 1 (BD, SD, HC):')
     app_a = chip1.build(app_a0, cfg, log, run_selftest)

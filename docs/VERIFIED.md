@@ -11,6 +11,8 @@ this check), **[open]** built but not reported back from the unit yet.
 | Gap tones (between the stock count and the first new tone) play stock tone 1; the set in `SAMPLES/` (tones 10 and 11 on every voice) | [open] |
 | Replacing a stock tone on SD, LT, MT, HT, RS, CH/OH, CC, RC, HC | [emu] |
 | CH and OH sharing one list (pad N plays the same sample on both) | [unit] |
+| Saved tone numbers above the stock count are replaced by tone 1 at kit load, on voices without samples; the `rescue` build | [emu] for chip 2, [open] for chip 1 (HC) and on the unit |
+| HC: the selector also runs at kit load | [emu] for the wrapper, [open] on the unit |
 | Tone numbers above 12 | not allowed (not tried) |
 
 Not tried: other firmware versions, a TR-8 without the 7X7, combining with other patches.
